@@ -24,8 +24,20 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import Tool, TextContent, McpError, ErrorCode
+from mcp.shared.exceptions import McpError
+from mcp.types import Tool, TextContent, ErrorData
 from pydantic import BaseModel, Field, field_validator
+
+# JSON-RPC error codes (replaces removed ErrorCode enum)
+class ErrorCode:
+    InvalidRequest = -32600
+    MethodNotFound = -32601
+    InvalidParams = -32602
+    InternalError = -32603
+
+
+def _mcp_error(code: int, message: str) -> McpError:
+    return McpError(ErrorData(code=code, message=message))
 
 AUDACITY_PIPE_PATH = os.environ.get("AUDACITY_PIPE_PATH", "")
 
@@ -45,7 +57,7 @@ def find_audacity_pipe() -> tuple[str, str]:
             tmp = Path("/tmp")
             pipes = list(tmp.glob("audacity_script_pipe.to.*"))
             if not pipes:
-                raise McpError(
+                raise _mcp_error(
                     ErrorCode.InvalidRequest,
                     "Audacity pipe not found. Ensure:\n"
                     "1. Audacity is open\n"
@@ -57,7 +69,7 @@ def find_audacity_pipe() -> tuple[str, str]:
             from_pipe = to_pipe.replace(".to.", ".from.")
 
     if not Path(to_pipe).exists():
-        raise McpError(
+        raise _mcp_error(
             ErrorCode.InvalidRequest,
             f"Audacity pipe not accessible at {to_pipe}. Is Audacity running with mod-script-pipe enabled?"
         )
@@ -84,7 +96,7 @@ def send_audacity_command(command: str, timeout: float = 30.0) -> str:
 
         return "\n".join(response_lines)
     except OSError as e:
-        raise McpError(ErrorCode.InternalError, f"Pipe communication error: {e}") from e
+        raise _mcp_error(ErrorCode.InternalError, f"Pipe communication error: {e}") from e
 
 
 # ── Pydantic models ───────────────────────────────────────────────────────────
@@ -247,11 +259,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         elif name == "get_track_info":
             return await _get_track_info()
         else:
-            raise McpError(ErrorCode.MethodNotFound, f"Unknown tool: {name}")
+            raise _mcp_error(ErrorCode.MethodNotFound, f"Unknown tool: {name}")
     except McpError:
         raise
     except Exception as e:
-        raise McpError(ErrorCode.InternalError, str(e)) from e
+        raise _mcp_error(ErrorCode.InternalError, str(e)) from e
 
 
 async def _normalize(args: dict[str, Any]) -> list[TextContent]:
@@ -303,7 +315,7 @@ async def _noise_reduce(args: dict[str, Any]) -> list[TextContent]:
 async def _eq_preset(args: dict[str, Any]) -> list[TextContent]:
     inp = EqPresetInput(**args)
     if inp.preset not in EQ_PRESETS:
-        raise McpError(ErrorCode.InvalidParams, f"Unknown preset '{inp.preset}'. Options: {list(EQ_PRESETS.keys())}")
+        raise _mcp_error(ErrorCode.InvalidParams, f"Unknown preset '{inp.preset}'. Options: {list(EQ_PRESETS.keys())}")
 
     file_path = str(Path(inp.file).resolve())
     output_path = str(Path(inp.output_path).resolve())

@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-mcp-audacity-pipe = "server:main"
+mcp-audacity-pipe = "src.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
